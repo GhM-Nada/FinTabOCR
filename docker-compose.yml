@@ -1,0 +1,36 @@
+version: "3.9"
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: tablescan_backend
+    restart: unless-stopped
+    environment:
+      - PADDLE_API_URL=${PADDLE_API_URL:-http://213.250.140.198:8002}
+      - PADDLE_MODEL=${PADDLE_MODEL:-PaddleOCR-VL}
+      - QWEN_API_URL=${QWEN_API_URL:-http://213.250.140.198:8000}
+      - QWEN_MODEL=${QWEN_MODEL:-Qwen3.6-35B-A3B}
+      - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-50}
+      - PDF_DPI=${PDF_DPI:-220}
+    networks:
+      - tablescan
+
+  nginx:
+    image: nginx:alpine
+    container_name: tablescan_nginx
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-80}:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./frontend/index.html:/usr/share/nginx/html/index.html:ro
+    depends_on:
+      - backend
+    networks:
+      - tablescan
+
+networks:
+  tablescan:
+    driver: bridge
