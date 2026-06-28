@@ -20,7 +20,7 @@ import fitz  # PyMuPDF
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="TableScan API", version="3.0.0")
+app = FastAPI(title="TableScan API", version="4.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -1876,6 +1876,100 @@ async def pipeline_endpoint(
 
 
 # ── TCR endpoints ──────────────────────────────────────────────────────
+
+@app.post("/api/extract-tcr-pdf")
+async def extract_tcr_pdf(
+    file: UploadFile = File(...),
+    page_n:   int = Form(1),
+    page_n1:  int = Form(2),
+    use_pipeline: bool = Form(False),
+):
+    """
+    TCR single-PDF variant.
+
+    Accepts ONE multi-page PDF (or image) where:
+      page_n   → 1-based page index for the current-year   (N)  side  [default 1]
+      page_n1  → 1-based page index for the prior-year   (N-1)  side  [default 2]
+
+    Splits the PDF into the two selected pages, runs the same OCR pipeline
+    as /api/extract-tcr, then merges into the identical 5-column TCR response.
+
+    Returns same shape as /api/extract-tcr:
+    {
+        "doc_type":    "TCR",
+        "table":       {headers, rows},
+        "raw_text_n":  str,
+        "raw_text_n1": str,
+        "thumbnail_n":  str,
+        "thumbnail_n1": str,
+    }
+    """
+    fname   = file.filename or "upload"
+    ext     = Path(fname).suffix.lower()
+    if ext not in {".pdf", ".png", ".jpg", ".jpeg", ".tiff", ".tif", ".bmp", ".webp"}:
+        raise HTTPException(400, f"Unsupported file type: {ext}")
+
+    content = await file.read()
+    if len(content) > MAX_FILE_SIZE_MB * 1024 * 1024:
+        raise HTTPException(413, "File too large")
+
+    try:
+        all_images = load_file(content, ext)
+    except Exception as e:
+        raise HTTPException(400, f"Cannot open file: {e}")
+
+    total = len(all_images)
+    # Convert 1-based page numbers to 0-based indices, clamp to valid range
+    idx_n  = max(0, min(page_n  - 1, total - 1))
+    idx_n1 = max(0, min(page_n1 - 1, total - 1))
+
+    if total < 2 and idx_n == idx_n1:
+        raise HTTPException(400,
+            f"PDF has only {total} page(s). "
+            "TCR requires 2 pages (N and N-1). "
+            "Upload a multi-page PDF or use the two-file endpoint."
+        )
+
+    img_n  = all_images[idx_n]
+    img_n1 = all_images[idx_n1]
+    thumb_n  = make_thumb(img_n)
+    thumb_n1 = make_thumb(img_n1)
+
+    async def _ocr_page(img: Image.Image) -> tuple[Dict, str]:
+        async with httpx.AsyncClient() as client:
+            if use_pipeline:
+                regions = detect_layout_cv(img)
+                table_regs = [r for r in regions if r["label"] == "table"] or regions
+                best = max(
+                    table_regs,
+                    key=lambda r: (r["bbox"][2] - r["bbox"][0]) * (r["bbox"][3] - r["bbox"][1]),
+                )
+                cropped = crop_bbox(img, best["bbox"])
+                raw = await call_ocr_region(cropped, client, region_type="table")
+            else:
+                raw = await call_ocr(img, client)
+        table = parse_ocr_to_table_tcr_half(raw)
+        return table, raw
+
+    try:
+        table_n,  raw_n  = await _ocr_page(img_n)
+        table_n1, raw_n1 = await _ocr_page(img_n1)
+    except Exception as e:
+        raise HTTPException(502, f"OCR error: {e}")
+
+    merged = merge_tcr(table_n, table_n1)
+
+    return JSONResponse({
+        "doc_type":     "TCR",
+        "table":        merged,
+        "raw_text_n":   raw_n,
+        "raw_text_n1":  raw_n1,
+        "thumbnail_n":  thumb_n,
+        "thumbnail_n1": thumb_n1,
+        "source_pages": {"n": idx_n + 1, "n1": idx_n1 + 1},
+        "total_pages":  total,
+    })
+
 
 @app.post("/api/extract-tcr")
 async def extract_tcr(

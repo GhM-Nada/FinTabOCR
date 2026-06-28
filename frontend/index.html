@@ -222,6 +222,57 @@
         flex-direction: column;
         gap: 0.6rem;
       }
+      .tcr-mode-toggle {
+        display: flex;
+        gap: 0.35rem;
+        margin-bottom: 0.65rem;
+      }
+      .tcr-mode-btn {
+        flex: 1;
+        padding: 0.32rem 0.5rem;
+        border-radius: 6px;
+        font-size: 0.74rem;
+        font-weight: 600;
+        cursor: pointer;
+        border: 1px solid var(--border);
+        background: var(--surface2);
+        color: var(--dim);
+        text-align: center;
+        transition: all 0.15s;
+        user-select: none;
+      }
+      .tcr-mode-btn.active {
+        border-color: var(--accent);
+        background: rgba(79, 110, 247, 0.18);
+        color: var(--accent2);
+      }
+      .tcr-page-selectors {
+        display: flex;
+        gap: 0.5rem;
+        margin-top: 0.5rem;
+      }
+      .tcr-page-selectors label {
+        flex: 1;
+        font-size: 0.7rem;
+        color: var(--dim);
+        font-weight: 600;
+      }
+      .tcr-page-selectors input[type="number"] {
+        width: 100%;
+        margin-top: 0.2rem;
+        background: var(--surface2);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        color: var(--text);
+        padding: 0.32rem 0.5rem;
+        font-size: 0.8rem;
+        font-family: var(--mono);
+        outline: none;
+        transition: border-color 0.2s;
+      }
+      .tcr-page-selectors input[type="number"]:focus {
+        border-color: var(--accent);
+      }
 
       .page-input {
         background: var(--surface2);
@@ -692,39 +743,99 @@
 
         <!-- TCR dual upload -->
         <div class="sec" id="tcrUploadSec" style="display: none">
-          <div class="sec-label">TCR — Two Documents</div>
-          <div class="tcr-zones">
-            <div>
-              <div class="drop-label">📄 Page N (DEBIT / CREDIT)</div>
-              <div class="drop-zone" id="dropN">
-                <input
-                  type="file"
-                  id="fileN"
-                  accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif,.bmp,.webp"
-                />
-                <div class="drop-icon">1️⃣</div>
-                <p><strong>Upload N file</strong></p>
+          <div class="sec-label">TCR — Upload Mode</div>
+
+          <!-- Mode toggle -->
+          <div class="tcr-mode-toggle">
+            <div
+              class="tcr-mode-btn active"
+              id="tcrModeTwoFiles"
+              title="Upload page N and page N-1 as two separate files"
+            >
+              📂 Two Files
+            </div>
+            <div
+              class="tcr-mode-btn"
+              id="tcrModeSinglePdf"
+              title="Upload a single PDF with both pages"
+            >
+              📄 Single PDF
+            </div>
+          </div>
+
+          <!-- Two-file panel -->
+          <div id="tcrTwoFilesPanel">
+            <div class="tcr-zones">
+              <div>
+                <div class="drop-label">📄 Page N (current year)</div>
+                <div class="drop-zone" id="dropN">
+                  <input
+                    type="file"
+                    id="fileN"
+                    accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif,.bmp,.webp"
+                  />
+                  <div class="drop-icon">1️⃣</div>
+                  <p><strong>Upload N file</strong></p>
+                </div>
+                <div class="file-chip" id="chipN" style="display: none">
+                  <span>📎</span><span class="name" id="nameN"></span>
+                  <span class="rm" id="rmN">✕</span>
+                </div>
               </div>
-              <div class="file-chip" id="chipN" style="display: none">
-                <span>📎</span><span class="name" id="nameN"></span>
-                <span class="rm" id="rmN">✕</span>
+              <div>
+                <div class="drop-label">📄 Page N-1 (prior year)</div>
+                <div class="drop-zone" id="dropN1">
+                  <input
+                    type="file"
+                    id="fileN1"
+                    accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif,.bmp,.webp"
+                  />
+                  <div class="drop-icon">2️⃣</div>
+                  <p><strong>Upload N-1 file</strong></p>
+                </div>
+                <div class="file-chip" id="chipN1" style="display: none">
+                  <span>📎</span><span class="name" id="nameN1"></span>
+                  <span class="rm" id="rmN1">✕</span>
+                </div>
               </div>
             </div>
-            <div>
-              <div class="drop-label">📄 Page N-1 (DEBIT / CREDIT)</div>
-              <div class="drop-zone" id="dropN1">
+          </div>
+
+          <!-- Single-PDF panel -->
+          <div id="tcrSinglePdfPanel" style="display: none">
+            <div class="drop-label">📋 Single PDF (both pages)</div>
+            <div class="drop-zone" id="dropTcrPdf">
+              <input type="file" id="fileTcrPdf" accept=".pdf" />
+              <div class="drop-icon">📑</div>
+              <p>
+                <strong>Upload TCR PDF</strong><br /><span
+                  style="font-size: 0.72rem"
+                  >Must contain both N and N-1 pages</span
+                >
+              </p>
+            </div>
+            <div class="file-chip" id="chipTcrPdf" style="display: none">
+              <span>📎</span><span class="name" id="nameTcrPdf"></span>
+              <span class="rm" id="rmTcrPdf">✕</span>
+            </div>
+            <div class="tcr-page-selectors">
+              <label>
+                Page N (current year)
+                <input type="number" id="tcrPageN" value="1" min="1" max="99" />
+              </label>
+              <label>
+                Page N-1 (prior year)
                 <input
-                  type="file"
-                  id="fileN1"
-                  accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif,.bmp,.webp"
+                  type="number"
+                  id="tcrPageN1"
+                  value="2"
+                  min="1"
+                  max="99"
                 />
-                <div class="drop-icon">2️⃣</div>
-                <p><strong>Upload N-1 file</strong></p>
-              </div>
-              <div class="file-chip" id="chipN1" style="display: none">
-                <span>📎</span><span class="name" id="nameN1"></span>
-                <span class="rm" id="rmN1">✕</span>
-              </div>
+              </label>
+            </div>
+            <div class="hint" style="margin-top: 0.35rem">
+              Enter the 1-based page numbers for each year side.
             </div>
           </div>
         </div>
@@ -803,6 +914,8 @@
       let curFile = null;
       let curFileN = null;
       let curFileN1 = null;
+      let curFileTcrPdf = null;
+      let tcrMode = "two"; // "two" | "single"
       let allResults = [];
       let activeIdx = 0;
       let showRaw = false;
@@ -1034,7 +1147,14 @@
 
       function updateExtractBtn() {
         const isTCR = docType === "TCR";
-        const ready = isTCR ? curFileN && curFileN1 : !!curFile;
+        let ready;
+        if (isTCR && tcrMode === "single") {
+          ready = !!curFileTcrPdf;
+        } else if (isTCR) {
+          ready = !!(curFileN && curFileN1);
+        } else {
+          ready = !!curFile;
+        }
         document.getElementById("extractBtn").disabled = !ready;
       }
 
@@ -1132,6 +1252,47 @@
         },
       );
 
+      // ── Single-PDF drop zone for TCR ───────────────────────────
+      const showTcrPdf = setupDropZone(
+        "dropTcrPdf",
+        "fileTcrPdf",
+        "chipTcrPdf",
+        "nameTcrPdf",
+        "rmTcrPdf",
+        (f) => {
+          curFileTcrPdf = f;
+          showTcrPdf(f);
+          updateExtractBtn();
+        },
+        () => {
+          curFileTcrPdf = null;
+        },
+      );
+
+      // ── TCR mode toggle ────────────────────────────────────────
+      document
+        .getElementById("tcrModeTwoFiles")
+        .addEventListener("click", () => {
+          tcrMode = "two";
+          document.getElementById("tcrModeTwoFiles").classList.add("active");
+          document
+            .getElementById("tcrModeSinglePdf")
+            .classList.remove("active");
+          document.getElementById("tcrTwoFilesPanel").style.display = "block";
+          document.getElementById("tcrSinglePdfPanel").style.display = "none";
+          updateExtractBtn();
+        });
+      document
+        .getElementById("tcrModeSinglePdf")
+        .addEventListener("click", () => {
+          tcrMode = "single";
+          document.getElementById("tcrModeSinglePdf").classList.add("active");
+          document.getElementById("tcrModeTwoFiles").classList.remove("active");
+          document.getElementById("tcrSinglePdfPanel").style.display = "block";
+          document.getElementById("tcrTwoFilesPanel").style.display = "none";
+          updateExtractBtn();
+        });
+
       // ── Extraction ─────────────────────────────────────────────
       document
         .getElementById("extractBtn")
@@ -1142,7 +1303,9 @@
           showLoading();
 
           try {
-            if (docType === "TCR") {
+            if (docType === "TCR" && tcrMode === "single") {
+              await extractTCRPdf();
+            } else if (docType === "TCR") {
               await extractTCR();
             } else {
               await extractSingle();
@@ -1199,6 +1362,43 @@
         document.getElementById("pageTabs").style.display = "none";
         document.getElementById("stats").style.display = "flex";
         document.getElementById("sPages").textContent = "2 (merged)";
+        document.getElementById("sRows").textContent = (
+          data.table?.rows || []
+        ).length;
+        document.getElementById("sCols").textContent = (
+          data.table?.headers || []
+        ).length;
+        document.getElementById("sWords").textContent = "—";
+        document.getElementById("toolbar").style.display = "flex";
+        document.getElementById("docTitle").textContent =
+          "TCR — Merged (N + N-1)";
+        showRaw = false;
+        document.getElementById("rawBtn").textContent = "🔤 Raw";
+
+        renderTCR(data);
+      }
+
+      async function extractTCRPdf() {
+        const fd = new FormData();
+        fd.append("file", curFileTcrPdf);
+        fd.append("page_n", document.getElementById("tcrPageN").value || "1");
+        fd.append("page_n1", document.getElementById("tcrPageN1").value || "2");
+
+        const resp = await fetch(`${API}/api/extract-tcr-pdf`, {
+          method: "POST",
+          body: fd,
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+
+        tcrResult = data;
+        allResults = [];
+
+        // Show merged table
+        document.getElementById("pageTabs").style.display = "none";
+        document.getElementById("stats").style.display = "flex";
+        document.getElementById("sPages").textContent =
+          `p${data.source_pages?.n ?? 1} + p${data.source_pages?.n1 ?? 2} of ${data.total_pages ?? "?"}`;
         document.getElementById("sRows").textContent = (
           data.table?.rows || []
         ).length;
@@ -1445,7 +1645,7 @@
         document.getElementById("tableArea").innerHTML = `
     <div class="empty-state">
       <div class="empty-icon" style="animation:spin2 1.1s linear infinite">⊙</div>
-      <p>Running OCR${docType === "TCR" ? " on both files" : ""}…<br/>This may take 20–60 s per page.</p>
+      <p>Running OCR${docType === "TCR" ? (tcrMode === "single" ? " on both pages" : " on both files") : ""}…<br/>This may take 20–60 s per page.</p>
     </div>`;
       }
       function showError(msg) {
@@ -1465,12 +1665,12 @@
         document.getElementById("matchCnt").textContent = "";
       }
       function resetAll() {
-        curFile = curFileN = curFileN1 = null;
-        ["fileInput", "fileN", "fileN1"].forEach((id) => {
+        curFile = curFileN = curFileN1 = curFileTcrPdf = null;
+        ["fileInput", "fileN", "fileN1", "fileTcrPdf"].forEach((id) => {
           const el = document.getElementById(id);
           if (el) el.value = "";
         });
-        ["fileChip", "chipN", "chipN1"].forEach((id) => {
+        ["fileChip", "chipN", "chipN1", "chipTcrPdf"].forEach((id) => {
           const el = document.getElementById(id);
           if (el) el.style.display = "none";
         });
