@@ -1315,7 +1315,8 @@ def _is_null_placeholder(cell: str) -> bool:
 # ═══════════════════════════════════════════════════════════
 
 def map_to_template(grid: List[List[str]], doc_type: str,
-                    comma_as_thousands: bool = False) -> Dict:
+                    comma_as_thousands: bool = False,
+                    positional: bool = False) -> Dict:
     """
     Convert a raw OCR grid into template-aligned rows.
 
@@ -1326,6 +1327,14 @@ def map_to_template(grid: List[List[str]], doc_type: str,
     TCR / _TCR_HALF:
       Standalone dash cells are null placeholders that occupy one column slot.
       This preserves DEBIT/CREDIT alignment even when one side is "-".
+
+      When positional=True (tagged OCR output), every cell in the row is
+      a deliberate column slot — including empty strings from <ecel> tags.
+      Empty cells must therefore consume a slot rather than be skipped,
+      so that N_DEBIT/N_CREDIT/N-1_DEBIT/N-1_CREDIT stay correctly aligned.
+
+      When positional=False (plain-text fallback), empty strings are phantom
+      gaps with no positional meaning and are skipped as before.
 
     ACTIF / PASSIF:
       Phantom <ecel> empties are compacted away, then values are assigned to
@@ -1356,14 +1365,21 @@ def map_to_template(grid: List[List[str]], doc_type: str,
         value_cells = row[1:]
 
         if is_tcr:
-            # Preserve positional slots: dash → empty slot, ecel → skip
+            # Preserve positional slots: dash → empty slot
+            # When positional=True (tagged output): empty string from <ecel>
+            # also consumes a slot — it represents a real empty column.
+            # When positional=False (plain-text fallback): empty strings are
+            # phantom gaps with no positional meaning and are skipped.
             all_nums: List[str] = list(nums_in_first)
             for vc in value_cells:
                 vc_s = vc.strip()
                 if not vc_s:
-                    continue          # phantom <ecel> — no slot
+                    if positional:
+                        all_nums.append("")   # <ecel> → real empty slot
+                    # else: phantom gap → skip (old behaviour)
+                    continue
                 if _is_null_placeholder(vc_s):
-                    all_nums.append("")   # explicit empty slot
+                    all_nums.append("")   # explicit dash → empty slot
                     continue
                 cell_nums = extract_numbers_from_cell(
                     vc_s, comma_as_thousands=comma_as_thousands)
@@ -1581,39 +1597,10 @@ def parse_ocr_to_table(raw_text: str, doc_type: str) -> Dict:
 #  TCR MERGE  (combine two OCR results into one 5-column table)
 # ═══════════════════════════════════════════════════════════
 
-def merge_tcr(table_n: Dict, table_n1: Dict) -> Dict:
-    """
-    TCR spans 2 PDFs:
-      PDF1 → Rubriques | N_DEBIT | N_CREDIT
-      PDF2 → Rubriques | N-1_DEBIT | N-1_CREDIT
-
-    Both tables have been scaffolded with ALL template rows.
-    Merge by row index (same row order guaranteed by scaffold).
-    """
-    cols = TEMPLATES["TCR"]["columns"]  # Rubriques, N_DEBIT, N_CREDIT, N-1_DEBIT, N-1_CREDIT
-
-    rows_n  = table_n.get("rows",  [])
-    rows_n1 = table_n1.get("rows", [])
-
-    # Ensure same length (scaffold guarantees this, but be safe)
-    max_len = max(len(rows_n), len(rows_n1))
-    labels = _flat_rows("TCR")
-
-    merged: List[List[str]] = []
-    for i in range(max_len):
-        label = labels[i] if i < len(labels) else (rows_n[i][0] if i < len(rows_n) else "")
-        n_vals  = rows_n[i][1:]  if i < len(rows_n)  else ["", ""]
-        n1_vals = rows_n1[i][1:] if i < len(rows_n1) else ["", ""]
-
-        # N table has 2 numeric cols (N_DEBIT, N_CREDIT)
-        n_d  = n_vals[0]  if len(n_vals)  > 0 else ""
-        n_c  = n_vals[1]  if len(n_vals)  > 1 else ""
-        n1_d = n1_vals[0] if len(n1_vals) > 0 else ""
-        n1_c = n1_vals[1] if len(n1_vals) > 1 else ""
-
-        merged.append([label, n_d, n_c, n1_d, n1_c])
-
-    return {"headers": cols, "rows": merged}
+# merge_tcr is kept as a thin alias for backward compatibility (unused internally)
+def merge_tcr(table_page1: Dict, table_page2: Dict) -> Dict:
+    """Alias for concat_tcr — kept for API/import compatibility."""
+    return concat_tcr(table_page1, table_page2)
 
 
 # ═══════════════════════════════════════════════════════════
@@ -1948,7 +1935,7 @@ async def extract_tcr_pdf(
                 raw = await call_ocr_region(cropped, client, region_type="table")
             else:
                 raw = await call_ocr(img, client)
-        table = parse_ocr_to_table_tcr_half(raw)
+        table = parse_ocr_to_table_tcr_page(raw)
         return table, raw
 
     try:
@@ -2004,7 +1991,7 @@ async def extract_tcr(
             else:
                 raw = await call_ocr(img, client)
 
-        table = parse_ocr_to_table_tcr_half(raw)
+        table = parse_ocr_to_table_tcr_page(raw)
         return table, raw, thumb
 
     try:
@@ -2013,7 +2000,7 @@ async def extract_tcr(
     except Exception as e:
         raise HTTPException(502, f"OCR error: {e}")
 
-    merged = merge_tcr(table_n, table_n1)
+    merged = concat_tcr(table_n, table_n1)
 
     return JSONResponse({
         "doc_type":    "TCR",
@@ -2051,7 +2038,7 @@ async def pipeline_tcr(
         async with httpx.AsyncClient() as client:
             raw = await call_ocr_region(cropped, client, region_type="table")
 
-        table = parse_ocr_to_table_tcr_half(raw)
+        table = parse_ocr_to_table_tcr_page(raw)
         return table, raw, thumb, regions
 
     try:
@@ -2060,7 +2047,7 @@ async def pipeline_tcr(
     except Exception as e:
         raise HTTPException(502, f"Pipeline error: {e}")
 
-    merged = merge_tcr(table_n, table_n1)
+    merged = concat_tcr(table_n, table_n1)
 
     return JSONResponse({
         "doc_type":    "TCR",
@@ -2074,12 +2061,22 @@ async def pipeline_tcr(
     })
 
 
-def parse_ocr_to_table_tcr_half(raw_text: str) -> Dict:
+def parse_ocr_to_table_tcr_page(raw_text: str) -> Dict:
     """
-    Parse one TCR half (either N or N-1 side).
-    Returns table with columns: [Rubriques, DEBIT, CREDIT]
+    Parse ONE page of a TCR document as a full 5-column table.
+
+    The TCR is a single continuous table (Rubriques | N_DEBIT | N_CREDIT | N-1_DEBIT | N-1_CREDIT)
+    that may span 2 pages.  Each page already contains ALL columns — there is no
+    "N page" vs "N-1 page" split in the document itself.
+
+    Returns {"headers": TCR_COLUMNS, "rows": [[label, nd, nc, n1d, n1c], ...]}
+    Only rows that actually carry data on this page are returned (no scaffold yet —
+    scaffolding happens after both pages are concatenated).
     """
     raw_text = raw_text.strip()
+    if not raw_text:
+        return {"headers": TEMPLATES["TCR"]["columns"], "rows": []}
+
     comma_as_thousands = detect_comma_convention(raw_text)
     has_tags = any(t in raw_text for t in ("<fcel>", "<lcel>", "<ecel>", "<ucel>"))
     if has_tags:
@@ -2093,13 +2090,32 @@ def parse_ocr_to_table_tcr_half(raw_text: str) -> Dict:
             cells = re.split(r'\s{2,}', line) if "|" not in line else [c.strip() for c in line.split("|")]
             grid.append(cells)
 
-    # Temporarily override template for 3-col TCR half
-    _half_tmpl = {"columns": ["Rubriques", "DEBIT", "CREDIT"], "num_numeric": 2,
-                  "sections": TEMPLATES["TCR"]["sections"]}
-    TEMPLATES["_TCR_HALF"] = _half_tmpl
-    mapped = map_to_template(grid, "_TCR_HALF", comma_as_thousands=comma_as_thousands)
-    final  = scaffold_table(mapped["rows"], "_TCR_HALF")
-    del TEMPLATES["_TCR_HALF"]
+    mapped = map_to_template(grid, "TCR", comma_as_thousands=comma_as_thousands)
+    return mapped   # raw rows only — caller will concat then scaffold
+
+
+def concat_tcr(table_page1: Dict, table_page2: Dict) -> Dict:
+    """
+    Combine two parsed TCR page dicts into one final scaffolded table.
+
+    Strategy:
+      • Collect all non-empty OCR rows from page 1 then page 2 (in document order).
+      • Run scaffold_table once over the combined set so every template row is
+        present and values are aligned via fuzzy matching.
+
+    This replaces the old split-merge approach that treated page 1 as the "N half"
+    and page 2 as the "N-1 half" — which was wrong because each page already has
+    all four numeric columns (N_DEBIT, N_CREDIT, N-1_DEBIT, N-1_CREDIT).
+    """
+    rows1 = table_page1.get("rows", [])
+    rows2 = table_page2.get("rows", [])
+
+    # Combine: page1 rows first, then page2 rows (document reading order)
+    combined_rows = rows1 + rows2
+
+    # Scaffold over the merged set: fills every template row, deduplicates via
+    # fuzzy matching so rows present on both pages don't appear twice.
+    final = scaffold_table(combined_rows, "TCR")
     return final
 
 
